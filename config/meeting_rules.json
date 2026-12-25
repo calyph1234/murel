@@ -1,0 +1,9 @@
+{
+  "max_rounds": 3,
+  "max_participants": 5,
+  "required_guest": "0005",
+  "guests": [
+    "0007"
+  ],
+  "leader": "0001"
+}

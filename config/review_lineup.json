@@ -1,0 +1,61 @@
+{
+  "order": [
+    "0003",
+    "0002",
+    "0004",
+    "0006",
+    "0015",
+    "0001"
+  ],
+  "conditional": {
+    "0002": {
+      "reason": "安全に関わる変更（鍵・トークン・認証・外部への通信・権限・削除・コマンド実行）",
+      "patterns": [
+        "*auth*",
+        "*security*",
+        "*token*",
+        "*secret*",
+        "*credential*",
+        "*key*",
+        "*identity*",
+        "*permission*",
+        "*.sh",
+        "*github_api*",
+        "*openai*"
+      ],
+      "keywords": [
+        "bearer",
+        "generate_token",
+        "token =",
+        "token)",
+        "token,",
+        "secret",
+        "password",
+        "api_key",
+        "apikey",
+        "credential",
+        "authorization",
+        "urllib",
+        "requests.",
+        "httpx",
+        "aiohttp",
+        "http.client",
+        "socket",
+        "fetch(",
+        "curl",
+        "subprocess",
+        "sudo",
+        "chmod",
+        "chown",
+        "os.remove",
+        "unlink",
+        "rmtree",
+        "shutil.move",
+        "eval(",
+        "exec(",
+        "pickle",
+        "permission"
+      ]
+    }
+  }
+}

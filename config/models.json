@@ -1,0 +1,11 @@
+{
+  "default_model": "gpt-6-luna",
+  "prices_checked": "2026-12-24",
+  "prices_source": "developers.openai.com/api/docs/pricing（Standard・入力27万トークン以下。単位は USD / 100万トークン）",
+  "price": {
+    "gpt-6-luna": {"input": 0.10, "cached_input": 0.01, "output": 0.50},
+    "gpt-6.1-terra": {"input": 1.00, "cached_input": 0.05, "output": 5.00},
+    "gpt-4o-mini": {"input": 0.15, "cached_input": 0.075, "output": 0.60, "reasoning": false}
+  },
+  "employee_model": {}
+}

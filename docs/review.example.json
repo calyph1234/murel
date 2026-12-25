@@ -1,0 +1,10 @@
+{
+  "summary": "ゼロ除算の呼び出し例を確認しました。",
+  "findings": [{
+    "severity": "info",
+    "path": "calculator.js",
+    "line": 8,
+    "body": "この例は RangeError で終了します。正常終了するサンプルにするなら、例外を捕捉してみてください。",
+    "suggestion": null
+  }]
+}

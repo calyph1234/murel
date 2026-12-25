@@ -1,0 +1,39 @@
+#!/bin/sh
+# 今のブランチを、GitHub に出さずに、社員にレビューしてもらう。
+# 使い方: bin/local-review            計画だけ（無料）
+#         bin/local-review --execute  AI でレビューする（有料。投稿はしない）
+# 社員の実行用ユーザーは、このフォルダを読めない。そのため、コミット済みの内容を束にして渡す（権限は変えない）。
+# 渡した先ではファイルを広げず（--bare）、git の記録から読むだけ（ブランチの .gitattributes で、コマンドが動かないように）。
+# 受け取り用のフォルダは毎回新しく作り、終わったらそのフォルダだけを消す（前からあるフォルダには触らない）。
+# 実行用ユーザーと、比べる相手のブランチは、環境変数 STAFF_USER と REVIEW_BASE で変えられる。
+set -eu
+STAFF_USER=${STAFF_USER:-murel-staff}
+REVIEW_BASE=${REVIEW_BASE:-main}
+cd "$(git rev-parse --show-toplevel)"
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "WARNING: コミットしていない変更があります。レビューには入りません。"
+fi
+BASE=$(git merge-base "$REVIEW_BASE" HEAD)
+WORK=$(git bundle create -q - HEAD | sudo -u "$STAFF_USER" -H sh -c '
+set -eu
+umask 077
+work=$(mktemp -d "$HOME/murel-local-review.XXXXXX")
+trap '\''[ $? -eq 0 ] || rm -rf -- "$work"'\'' EXIT
+trap "exit 1" HUP INT TERM
+cat > "$work/branch.bundle"
+git clone -q --bare "$work/branch.bundle" "$work/repo"
+echo "$work"')
+sudo -u "$STAFF_USER" -H sh -c '
+work=$1
+shift
+trap '\''rm -rf -- "$work"'\'' EXIT
+trap "exit 1" HUP INT TERM
+cd "$HOME/work/murel" && bin/murel lineup --local "$work/repo" "$@"' local-review "$WORK" --base "$BASE" "$@" || {
+    code=$?
+    # sudo そのものが失敗すると、上の後片付けも動かない。もう一度だけ消し、だめなら消し方を伝える。
+    sudo -n -u "$STAFF_USER" rm -rf -- "$WORK" 2>/dev/null || {
+        echo "WARNING: 受け取り用のフォルダが残っているかもしれません。消すには:"
+        echo "  sudo -u $STAFF_USER rm -rf -- '$WORK'"
+    } >&2
+    exit "$code"
+}

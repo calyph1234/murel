@@ -1,0 +1,5 @@
+{
+  "max_concurrent": 3,
+  "max_daily_requests": 300,
+  "max_monthly_requests": 2000
+}

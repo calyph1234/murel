@@ -1,0 +1,27 @@
+#!/bin/sh
+# 直したテンプレートを、鍵を持つ専用のユーザーの試し用フォルダに写す（権限は変えない）。
+# 使い方: bin/send-templates [テンプレートのフォルダ]（省くと、このリポジトリの templates/）
+# 写すのは .md の普通のファイルだけ（リンクは写さない）。名前に改行があっても区切りを誤らないよう、NUL で区切る。
+# 試し用フォルダは毎回新しく作る（前からあるフォルダには触らない）。使い終わったら、表示されるコマンドで消す。
+# 専用のユーザーの名前は、環境変数 STAFF_USER で変えられる。
+set -eu
+STAFF_USER=${STAFF_USER:-murel-staff}
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+SOURCE=${1:-$ROOT/templates}
+[ -d "$SOURCE" ] || { echo "フォルダがありません: $SOURCE" >&2; exit 1; }
+cd "$SOURCE"
+TRIAL=$(find . -type f -name '*.md' -print0 | tar --null -cf - -T - | sudo -n -u "$STAFF_USER" -H sh -c '
+set -eu
+umask 077
+trial=$(mktemp -d "$HOME/template-trial.XXXXXX")
+trap '\''[ $? -eq 0 ] || rm -rf -- "$trial"'\'' EXIT
+trap "exit 1" HUP INT TERM
+tar -xf - -C "$trial" --no-same-owner
+echo "写したファイル: $(find "$trial" -type f -name "*.md" | wc -l)個" >&2
+echo "$trial"')
+echo "写しました: $TRIAL"
+echo "試すときは:"
+echo "  staff templates inspect/result --preview --template-dir '$TRIAL'"
+echo "  staff inspect --template-dir '$TRIAL' --execute"
+echo "使い終わったら（このフォルダだけを消す）:"
+echo "  sudo -u $STAFF_USER rm -rf -- '$TRIAL'"

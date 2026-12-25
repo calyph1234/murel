@@ -1,0 +1,16 @@
+{
+  "max_team": 3,
+  "default_reviewers": ["0002", "0003", "0004"],
+  "rules": [
+    {
+      "patterns": ["*test*", "*spec*", "*auth*", "*security*"],
+      "employee": "0003",
+      "reason": "テスト・認証・セキュリティ関連の変更を検証"
+    },
+    {
+      "patterns": ["*.js", "*.jsx", "*.ts", "*.tsx", "*.py", "*.fs", "*.fsx", "*.html", "*.css", "*.java", "*.cs", "*.go", "*.rs", "*.c", "*.cpp"],
+      "employee": "0004",
+      "reason": "実装変更の読みやすさ・保守性を検討"
+    }
+  ]
+}

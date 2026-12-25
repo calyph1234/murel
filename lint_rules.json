@@ -1,0 +1,1 @@
+{"package": "murel", "layers": [{"name": "土台", "parts": ["paths", "pricing", "text", "templates", "employees"]}, {"name": "外とつなぐ・記録", "parts": ["integrations", "operations", "profiles"]}, {"name": "仕事", "parts": ["review", "planning", "research", "lint"]}, {"name": "入口", "parts": ["cli", "interactive", "__main__"]}]}
