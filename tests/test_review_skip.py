@@ -43,10 +43,14 @@ class SplitFileListTests(unittest.TestCase):
         self.assertIn("12 件", note)
         self.assertTrue(note.endswith("9.meta ほか 2 件"))
 
+    def test_control_characters_in_a_file_name_become_visible(self):
+        note, = skip.split_file_list([{"filename": "a\x1b[31m\n偽の表示.png"}])[1]
+        self.assertTrue(note.endswith(r"a\x1b[31m\n偽の表示.png"), note)
+
     def test_invalid_config_is_rejected(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "skip.json"
-            for data in ([], {}, {"generated_patterns": "*.meta"}, {"generated_patterns": [""]}):
+            for data in ([], {}, {"generated_pattern_list": "*.meta"}, {"generated_pattern_list": [""]}):
                 path.write_text(json.dumps(data), encoding="utf-8")
                 with self.subTest(data=data), self.assertRaisesRegex(ValueError, "review_skip.json"):
                     skip.read_generated_pattern_list(path)

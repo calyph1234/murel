@@ -7,6 +7,7 @@ import fnmatch
 import json
 from pathlib import PurePosixPath
 
+from murel.lint import safe_text
 from murel.paths import CONFIG_DIR
 
 SKIP_CONFIG = CONFIG_DIR / "review_skip.json"
@@ -18,11 +19,11 @@ MAX_LISTED_FILES = 10
 
 def read_generated_pattern_list(path=SKIP_CONFIG):
     data = json.loads(path.read_text(encoding="utf-8"))
-    if not (isinstance(data, dict) and set(data) == {"generated_patterns"}
-            and isinstance(data["generated_patterns"], list)
-            and all(isinstance(pattern, str) and pattern for pattern in data["generated_patterns"])):
-        raise ValueError("review_skip.json の形式を確認してください（generated_patterns はファイル名の型の一覧）")
-    return data["generated_patterns"]
+    if not (isinstance(data, dict) and set(data) == {"generated_pattern_list"}
+            and isinstance(data["generated_pattern_list"], list)
+            and all(isinstance(pattern, str) and pattern for pattern in data["generated_pattern_list"])):
+        raise ValueError("review_skip.json の形式を確認してください（generated_pattern_list はファイル名の型の一覧）")
+    return data["generated_pattern_list"]
 
 
 def is_generated(path, pattern_list, path_set):
@@ -54,9 +55,11 @@ def split_file_list(file_list):
 
 
 def describe(reason, path_list):
+    """画面にも出す文なので、ファイル名の制御文字と改行は見える形にする（表示をごまかされないため）。"""
+    path_text = safe_text(", ".join(path_list[:MAX_LISTED_FILES])).replace("\n", "\\n")
     rest_count = len(path_list) - MAX_LISTED_FILES
     rest = f" ほか {rest_count} 件" if rest_count > 0 else ""
-    return f"{reason} {len(path_list)} 件: {', '.join(path_list[:MAX_LISTED_FILES])}{rest}"
+    return f"{reason} {len(path_list)} 件: {path_text}{rest}"
 
 
 def skip_lines(file_list):

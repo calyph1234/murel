@@ -7,6 +7,7 @@ import sys
 
 from murel.employees.registry import display, is_employee_id, select_employee
 from murel.integrations.github_api import SHORT_SHA_LENGTH, valid_repository
+from murel.lint import safe_text
 from murel.paths import CONFIG_DIR
 from murel.pricing import check_model, model_for
 from murel.review.ai import is_last_reviewer
@@ -137,7 +138,7 @@ def confirm(yes, ask=input, interactive=None):
 
 def show_lineup(chosen):
     for employee_id, reason in chosen:
-        print(display(select_employee(employee_id)) + (f"　← {reason}" if reason else ""))
+        print(display(select_employee(employee_id)) + (f"　← {safe_text(reason)}" if reason else ""))
 
 
 def review_command(repository, pr, employee_id, model=None):

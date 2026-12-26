@@ -140,7 +140,7 @@ def main(args, output_dir=OUTPUT_DIR):
     print(safe_text(f"{target.base[:7]} から {target.head[:7]} まで、{len(target.file_list)} ファイル：{target.request['title']}"))
     show_lineup(chosen)
     for line in skip_lines(target.file_list):
-        print(safe_text(line))
+        print(line)
     warning_list = input_warnings(target.file_list, target.guideline_list, target.request, chosen)
     for warning in warning_list:
         print(warning)
