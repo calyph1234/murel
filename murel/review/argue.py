@@ -19,6 +19,7 @@ from murel.review.diff import get_removed_lines
 from murel.review.engine import check_unchanged, collect_pages, generate_token, github_get, require_private_repository
 from murel.review.lineup import review_order
 from murel.review.publish import github_post
+from murel.review.skip import split_file_list
 
 MAX_REPLIES = 3
 MAX_REPLY_BODY = 600
@@ -158,7 +159,8 @@ def build_request(employee, thread_items, files, with_summary):
         if key in viewpoint:
             reviewer[key] = viewpoint[key]
     context = {"reviewer": reviewer, "threads": thread_items,
-               "diffs": [{"path": file["filename"], "patch": file.get("patch") or ""} for file in files]}
+               "diffs": [{"path": file["filename"], "patch": file["patch"]}
+                         for file in split_file_list(files)[0]]}
     prompt = json.dumps(context, ensure_ascii=False)
     if len(prompt.encode("utf-8")) > MAX_INPUT_BYTES:
         # 差分が大きいときは、スレッドだけで話し合う。

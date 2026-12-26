@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 from murel.review import ai as ai
+from murel.review import skip
 from murel.integrations import openai_api
 from murel.review import engine as bot
 
@@ -119,6 +120,7 @@ class TestReviewAI(unittest.TestCase):
     def test_http_request(self):
         with (patch.object(Path, "exists", return_value=True),
               patch.object(Path, "read_text", return_value="fake-key"),
+              patch.object(skip, "read_generated_pattern_list", return_value=[]),
               patch.object(openai_api, "usage_session"),
               patch.object(openai_api.urllib.request, "urlopen") as call,
               patch.object(ai.json, "load", return_value=self.response())):

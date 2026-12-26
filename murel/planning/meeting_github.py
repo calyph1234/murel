@@ -5,12 +5,14 @@ import hashlib
 import json
 import os
 import re
+import sys
 from urllib.error import HTTPError
 from urllib.parse import quote
 
 from murel.review.ai import MAX_INPUT_BYTES
 from murel.review.context import read_guidelines
 from murel.review.engine import github_get
+from murel.review.skip import split_file_list
 
 MAX_DOCUMENT_BYTES = MAX_INPUT_BYTES
 
@@ -93,8 +95,9 @@ def load_context(repository, pr_number, token, head, base_sha, *, document_paths
             or len({f["filename"] for f in files}) != len(files)):
         raise ValueError("変更差分が不完全です")
     document_paths = validate_document_paths(document_paths)
-    if not document_paths and any(not f.get("patch") for f in files):
-        raise ValueError("変更差分が不完全です")
+    read_list, skipped_note_list = split_file_list(files)
+    if not document_paths and not read_list:
+        raise ValueError("会議で読める差分がありません")
     docs = read_guidelines(repository, base_sha, files, github_get, token)
     check_pr(base, token, head, base_sha)
     if document_paths:
@@ -103,7 +106,10 @@ def load_context(repository, pr_number, token, head, base_sha, *, document_paths
         return {"guidelines": docs,
                 "documents": [{"path": item["path"], "content": item["content"]}
                               for item in documents]}
-    return {"guidelines": docs, "diffs": [{"path": f["filename"], "patch": f["patch"]} for f in files]}
+    for note in skipped_note_list:
+        print(f"読ませないファイル：{note}", file=sys.stderr)
+    return {"guidelines": docs, "diffs": [{"path": f["filename"], "patch": f["patch"]} for f in read_list],
+            **({"skipped_file_list": skipped_note_list} if skipped_note_list else {})}
 
 
 def meeting_marker(topic, head, base_sha, version=None, document_paths=None, mode=None):

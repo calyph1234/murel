@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from murel.review import ai as ai
+from murel.review import skip
 from murel.integrations import openai_api
 from murel.operations import usage as usage
 
@@ -94,6 +95,7 @@ class TestUsage(unittest.TestCase):
         files = [{"filename": "x.js", "patch": "@@ -0,0 +1 @@\n+x"}]
         with (patch.object(Path, "exists", return_value=True),
               patch.object(Path, "read_text", return_value="fake-key"),
+              patch.object(skip, "read_generated_pattern_list", return_value=[]),
               patch.object(openai_api, "usage_session", side_effect=guard),
               patch.object(openai_api.urllib.request, "urlopen") as request):
             with self.assertRaisesRegex(ValueError, "本日"):
@@ -106,6 +108,7 @@ class TestUsage(unittest.TestCase):
         files = [{"filename": "x.js", "patch": "@@ -0,0 +1 @@\n+x"}]
         with (patch.object(Path, "exists", return_value=True),
               patch.object(Path, "read_text", return_value="fake-key"),
+              patch.object(skip, "read_generated_pattern_list", return_value=[]),
               patch.object(openai_api, "usage_session", side_effect=guard),
               patch.object(openai_api.urllib.request, "urlopen"),
               patch.object(ai.json, "load", return_value={

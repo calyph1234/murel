@@ -13,6 +13,7 @@ from murel.review.ai import generate_review, is_last_reviewer
 from murel.pricing import check_model
 from murel.review.context import read_guidelines
 from murel.review import material as review_material
+from murel.review.skip import skip_lines
 from murel.employees.registry import MARKER_PATTERN, select_employee, marker, label_payload, display
 from murel.integrations import github_identity
 from murel.review.publish import build_review_payload, publish_review
@@ -217,6 +218,8 @@ def ai_review(target, employee, identity_options):
         return None
     guideline_list = read_guidelines(args.repository, pr["base"]["sha"], file_list, github_get, token)
     print("参照規約: " + (", ".join(guideline["path"] for guideline in guideline_list) or "なし"), file=sys.stderr)
+    for line in skip_lines(file_list):
+        print(line, file=sys.stderr)
     material = review_material.fetch(args.repository, sha, file_list, token)
     # 最後の担当は、ほかの担当の既出の指摘を読み、同じ指摘を重ねない。
     option = {}
