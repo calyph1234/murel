@@ -192,6 +192,7 @@ flowchart LR
 - [使い方](docs/使い方.md)（[対話式の説明書](docs/対話式の説明書.md)、[操作リファレンス](docs/操作リファレンス.md)）
 - [技術設計](ARCHITECTURE.md)
 - [保守・変更ガイド](MAINTENANCE.md)
+- [セキュリティの問題を見つけたら](SECURITY.md)
 
 ## ライセンス
 
