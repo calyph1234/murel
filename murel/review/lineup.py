@@ -10,6 +10,7 @@ from murel.integrations.github_api import SHORT_SHA_LENGTH, valid_repository
 from murel.paths import CONFIG_DIR
 from murel.pricing import check_model, model_for
 from murel.review.ai import is_last_reviewer
+from murel.review.skip import skip_lines
 
 LINEUP = CONFIG_DIR / "review_lineup.json"
 # 各担当のレビューを起動するモジュール（cli を通さない。murel/review/team.py と同じやり方）。
@@ -115,7 +116,8 @@ def input_warnings(file_list, guideline_list, request, chosen):
         try:
             note_list = input_plan(file_list, guideline_list, employee, request, worst_previous() if last else None)
         except ValueError as error:
-            note_list = [f"止まります（{error}）"]
+            warning_list.append(f"WARNING: {employee['name']}（{employee_id}）は、止まります（{error}）")
+            continue
         condition = "（既出の指摘がいちばん多い場合）" if last else ""
         warning_list += [f"WARNING: {employee['name']}（{employee_id}）は、入力が大きいため{condition}、{note}"
                          for note in note_list]
@@ -207,6 +209,8 @@ def main(argv=None):
     chosen = select_lineup(files, read_lineup())
     print(f"対象コミット: {pr['head']['sha'][:SHORT_SHA_LENGTH]}")
     show_lineup(chosen)
+    for line in skip_lines(files):
+        print(line)
     if args.model is not None:
         print("この1回のモデル: " + ", ".join(f"{employee_id} {model_for(employee_id, args.model)}"
                                              for employee_id, _ in chosen))

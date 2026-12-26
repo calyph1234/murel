@@ -16,6 +16,7 @@ from murel.review.ai import generate_review, is_last_reviewer
 from murel.review.context import collect_guidelines
 from murel.review.lineup import confirm, input_warnings, read_lineup, select_lineup, show_lineup
 from murel.review.publish import build_review_payload
+from murel.review.skip import skip_lines
 
 OUTPUT_DIR = Path.home() / "review-local"
 
@@ -126,7 +127,8 @@ def new_report(target, output_dir):
     output_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     path = unused_path(output_dir, target.head[:7], ".md")
     path.touch(mode=0o600, exist_ok=False)
-    path.write_text(safe_text(f"# {title}\n\n{commit_range}\n\n"), encoding="utf-8")
+    note = "".join(f"{line}\n\n" for line in skip_lines(target.file_list))
+    path.write_text(safe_text(f"# {title}\n\n{commit_range}\n\n{note}"), encoding="utf-8")
     return path
 
 
@@ -137,6 +139,8 @@ def main(args, output_dir=OUTPUT_DIR):
     chosen = select_lineup(target.file_list, read_lineup())
     print(safe_text(f"{target.base[:7]} から {target.head[:7]} まで、{len(target.file_list)} ファイル：{target.request['title']}"))
     show_lineup(chosen)
+    for line in skip_lines(target.file_list):
+        print(safe_text(line))
     warning_list = input_warnings(target.file_list, target.guideline_list, target.request, chosen)
     for warning in warning_list:
         print(warning)

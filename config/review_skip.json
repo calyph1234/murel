@@ -1,0 +1,3 @@
+{
+  "generated_patterns": ["*.meta", "*.unity", "*.prefab", "*.asset"]
+}

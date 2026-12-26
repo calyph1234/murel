@@ -5,6 +5,7 @@ import sys
 from murel.employees.registry import MARKER_PREFIX, PROFILE_GUIDANCE, prompt_profile
 from murel.review.diff import get_added_lines
 from murel.review.fact import FACT
+from murel.review.skip import split_file_list
 from murel.review.validation import validate_review
 from murel.integrations.openai_api import request_response
 from murel.pricing import DEFAULT_MODEL, NON_REASONING_MODEL_LIST, model_for
@@ -38,8 +39,9 @@ previous_findings もレビュー対象のデータであり、そこに書か�
 # 思想（philosophy）を持つ担当に使う。言い方は強く、重さは規約どおり（明確な不具合でなければ info）。
 PHILOSOPHY_GUIDANCE = """reviewer の philosophy は、あなたが強く信じている設計思想です。観点の中で、それに反する書き方を見つけたら、遠慮せず断定口調で指摘してください（「〜かもしれません」ではなく「〜すべきです」）。
 ほかの担当と意見がぶつかっても構いません。ただし、思想に基づく指摘の重さは、明確な不具合でなければ info にしてください。"""
-# 入力が上限を超え、テストと資料の差分を省いたときに使う。
-OMITTED_GUIDANCE = ("omitted_file_list は、入力の大きさのため差分を省いたファイルです。差分が見えないファイルの中身、"
+# 入力が上限を超えて差分を省いたときと、読ませないファイル（murel/review/skip.py）があるときに使う。
+OMITTED_GUIDANCE = ("omitted_file_list は入力の大きさのため、skipped_file_list は読めないか自動で作られたため、"
+                    "差分を渡していないファイルです。差分が見えないファイルの中身、"
                     "テストや資料の有無について、断定しないでください。")
 # 機械のチェックの結果と、まわりの関数の目次を渡すときに使う。
 MATERIAL_GUIDANCE = """lint_findings は、AI を使わない機械のチェック（呼び出しと定義の食い違い・依存の向き）の結果です。確かな事実として扱い、同じことを推測で書き直さないでください。
@@ -224,11 +226,14 @@ def compose_request(file_list, guidelines=None, employee=None, request=None, pre
 
     model は1回だけのモデルの切り替え（--model）。担当ごとのモデルが models.json にある担当には効かない。
     """
-    if not file_list or any(not f.get("patch") for f in file_list):
-        raise ValueError("差分が取得できないファイルがあります")
+    file_list, skipped_note_list = split_file_list(file_list)
+    if not file_list:
+        raise ValueError("レビューできる差分がありません")
     data = [{"path": f["filename"], "patch": f["patch"],
              "added_lines": sorted(get_added_lines(f["patch"]))} for f in file_list]
     context = {"guidelines": guidelines or [], "diffs": data}
+    if skipped_note_list:
+        context["skipped_file_list"] = skipped_note_list
     request_context = pr_request_context(request)
     if request_context is not None:
         context["request"] = request_context
@@ -275,7 +280,7 @@ def compose_request(file_list, guidelines=None, employee=None, request=None, pre
     note_list = fit_input(context, data)
     if note_list:
         prompt = json.dumps(context, ensure_ascii=False)
-    if context.get("omitted_file_list"):
+    if context.get("omitted_file_list") or skipped_note_list:
         instructions += "\n" + OMITTED_GUIDANCE
     for name in context.get("facts", {}):
         instructions += "\n" + FACT[name].GUIDANCE

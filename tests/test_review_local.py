@@ -103,6 +103,15 @@ class LocalReviewTests(unittest.TestCase):
         self.assertNotIn("\x1b", text + out)
         self.assertEqual(report_path.stat().st_mode & 0o777, 0o600)
 
+    def test_skipped_files_are_shown_and_saved(self):
+        (self.root / "画像.bin").write_bytes(b"\0\1")
+        self.commit("変更", {"a.py": "x = 1\ny = 2\n"})
+        code, _, out = self.run_main("--execute", review=[{"summary": "問題なし。", "findings": []}] * 2)
+        self.assertEqual(code, 0)
+        report_path, = self.output_dir.iterdir()
+        for text in (out, report_path.read_text(encoding="utf-8")):
+            self.assertRegex(text, "読ませないファイル：.* 1 件: 画像.bin")
+
     def test_finished_reviews_remain_when_a_later_one_stops(self):
         self.commit("変更", {"a.py": "x = 1\ny = 2\n"})
         with self.assertRaises(ValueError):
