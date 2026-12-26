@@ -2,12 +2,12 @@
 
 分離型企画会議で発散済みのJSONに公開記事の要約と見立てを追加する。`staff diverge --execute` のあとに、なずなが検索の言葉を1つ考えて表示し、「検索する・書き直す・調べない」を聞く（答えるまで検索に送らない。画面で答えられない実行では検索せず、続きの `staff research` のコマンドを表示する。失敗しても発散資料は残る）。下の `staff research` は、あとから調べるとき・調べ直すときに使う。一括会議（staff plan）は自動検索しない。
 
-    python3 -m murel.planning.sessions research \
+    staff research \
       --from ~/review-ideas/library-app.json \
       --query '図書館をよく使う人の体験談 予約 返却 困ったこと note ブログ' \
       --out ~/review-ideas/library-app-field.json --execute
 
-    python3 -m murel.planning.sessions converge \
+    staff converge \
       --from ~/review-ideas/library-app-field.json \
       --mode balanced --execute
 
