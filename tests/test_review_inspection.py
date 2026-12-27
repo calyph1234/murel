@@ -68,6 +68,19 @@ class InspectionTests(unittest.TestCase):
         self.assertEqual(digest["commits"], 1)
         self.assertIn("README.md", digest["docs"])
 
+    def test_digest_collects_cycles_and_impact(self):
+        (self.root / "pkg/b.py").write_text("def later():\n    from . import a\n")  # コミットしていない変更も見る
+        (self.root / "tests").mkdir()
+        (self.root / "tests/test_a.py").write_text("from pkg import a\n")
+        subprocess.run(["git", "-C", str(self.root), "add", "tests"], check=True)
+        digest = inspection.build_digest(self.root)
+        self.assertEqual(digest["dependency_fact"], {
+            "edge_count": 2, "cycle_count": 1, "cycles": ["pkg/a.py → pkg/b.py → pkg/a.py"],
+            "impact": [{"path": "pkg/a.py", "direct": 1, "total": 1}, {"path": "pkg/b.py", "direct": 1, "total": 1}]})
+        text = inspection.dependency_text(digest)
+        self.assertIn("循環 1件", text)
+        self.assertIn("pkg/a.py → pkg/b.py → pkg/a.py", text)
+
     def test_digest_finds_configs_in_config_folder(self):
         # 設定ファイルは config/ にも置ける。読んでいるコードは、ファイル名で探す。
         (self.root / "config").mkdir()
@@ -369,6 +382,8 @@ class InspectionTests(unittest.TestCase):
             digest = inspection.build_digest(root)
         self.assertEqual(digest["tests"]["python_test_functions"], "未調査（Python のファイルがない）")
         self.assertEqual(digest["tests"]["not_counted"], [".go（未調査）"])
+        self.assertEqual(digest["dependency_fact"], inspection.NO_DEPENDENCY)
+        self.assertIn("未調査", inspection.dependency_text(digest))
         self.assertNotIn("0 件", inspection.test_count_text(digest))
 
     def test_result_shows_read_and_omitted_files_and_scope(self):

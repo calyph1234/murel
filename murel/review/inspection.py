@@ -19,7 +19,10 @@ from pathlib import Path
 from murel.employees.casting import read_casting
 from murel.employees.registry import prompt_profile, select_employee
 from murel.paths import PROJECT_ROOT, unused_path
+from murel.lint import MemorySource
+from murel.lint.run import file_edges
 from murel.pricing import DEFAULT_MODEL
+from murel.review import dependency_fact
 from murel.review.ai import request_response
 from murel import templates
 from murel.templates import Variable, render
@@ -50,7 +53,8 @@ MIN_CANDIDATES = 3
 MAX_LISTED_FILES = 20
 # テストを数えられない言語（ファイルがあれば「数えていない」と示す）。
 OTHER_CODE_SUFFIX_LIST = {".js", ".jsx", ".ts", ".tsx", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".c", ".h",
-                       ".cpp", ".cs", ".swift", ".dart", ".gd", ".lua"}
+                       ".cpp", ".cs", ".swift", ".dart", ".gd", ".lua", ".fs"}
+NO_DEPENDENCY = "未調査（Python のファイルがない）"
 TEST_FUNCTION = re.compile(r"^\s*(?:async\s+)?def test_", re.M)
 TEST_COUNT_METHOD = "Python：tests/ の下と、名前が test_*.py・*_test.py のファイルにある def test_ の数"
 SCOPE_SOURCE = "Git 管理のファイル（作業フォルダの中身）"
@@ -173,30 +177,32 @@ def git_lines(root, *args):
     return [line for line in result.stdout.splitlines() if line]
 
 
-def module_name(path):
-    return ".".join(Path(path).with_suffix("").parts)
-
-
-def python_info(root, path):
-    """import している社内モジュールと、長い関数を返す。"""
+def long_function_list(root, path):
     try:
         tree = ast.parse((root / path).read_text(encoding="utf-8"))
     except (SyntaxError, UnicodeDecodeError):
-        return [], []
-    imports = set()
-    long_functions = []
+        return []
+    function_list = []
     for node in ast.walk(tree):
-        if isinstance(node, ast.ImportFrom) and node.module:
-            imports.add(node.module)
-            # from パッケージ import モジュール の形にも対応する。
-            imports.update(f"{node.module}.{alias.name}" for alias in node.names)
-        elif isinstance(node, ast.Import):
-            imports.update(alias.name for alias in node.names)
-        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             length = (node.end_lineno or node.lineno) - node.lineno + 1
             if length >= LONG_FUNCTION_LINES:
-                long_functions.append(f"{path}:{node.name}（{length}行）")
-    return sorted(imports), long_functions
+                function_list.append(f"{path}:{node.name}（{length}行）")
+    return function_list
+
+
+def dependency_edges(root, paths):
+    """テストを除いた、ファイルどうしの依存。コミットしていない変更も含める（ほかの要約と同じ範囲）。"""
+    source = MemorySource({path: (root / path).read_text(encoding="utf-8") for path in paths})
+    return {edge for edge in file_edges(source) if not is_test_file(edge[0])}
+
+
+def dependency_map(edge_set):
+    """使う側 → 使われる側の一覧。"""
+    dependencies = {}
+    for source, target in sorted(edge_set):
+        dependencies.setdefault(source, []).append(target)
+    return dependencies
 
 
 def function_shapes(root, paths):
@@ -304,16 +310,9 @@ def build_digest(root):
             sizes[path] = len((root / path).read_text(encoding="utf-8").splitlines())
         except (OSError, UnicodeDecodeError):
             unreadable_list.append(path)
-    modules = {module_name(p): p for p in sizes if p.endswith(".py")}
-    dependencies, long_functions = {}, []
-    for path in sizes:
-        if not path.endswith(".py"):
-            continue
-        imports, longs = python_info(root, path)
-        internal = sorted({modules[name] for name in imports if name in modules})
-        if internal and not path.startswith("tests/"):
-            dependencies[path] = internal
-        long_functions += longs
+    python_paths = [p for p in sizes if p.endswith(".py")]
+    edge_set = dependency_edges(root, python_paths)
+    long_functions = [text for path in python_paths for text in long_function_list(root, path)]
     configs = {}
     code_paths = [p for p in sizes if p.endswith(".py") and not p.startswith("tests/")]
     # 設定ファイルは、直下か config/ の .json。読んでいるコードは、ファイル名で探す。
@@ -330,7 +329,8 @@ def build_digest(root):
     digest = {
         "files": {p: n for p, n in sorted(sizes.items(), key=lambda item: -item[1])},
         "total_lines": sum(sizes.values()),
-        "python_dependencies": dependencies,
+        "python_dependencies": dependency_map(edge_set),
+        "dependency_fact": dependency_fact.collect(edge_set) if python_paths else NO_DEPENDENCY,
         "config_readers": configs,
         "entry_points": sorted(p for p in sizes if p.startswith("bin/") or re.fullmatch(r"review_\w+\.py", p)),
         "long_functions": long_functions,
@@ -635,6 +635,20 @@ def omitted_file_text(reading):
     return or_none(", ".join(f"{path}（{reason}）" for path, reason in reading.get("skipped_reason", {}).items()))
 
 
+def dependency_text(digest):
+    """依存の事実を、画面で読める形にする。"""
+    fact = digest["dependency_fact"]
+    if fact == NO_DEPENDENCY:
+        return f"ファイルの依存: {fact}"
+    line_list = [f"ファイルの依存（Python、テストは除く）: {fact['edge_count']}件、循環 {fact['cycle_count']}件"]
+    line_list += [f"  循環: {cycle}" for cycle in fact["cycles"]]
+    if fact["impact"]:
+        widest = fact["impact"][0]
+        line_list.append(f"  直すと影響がいちばん広いファイル: {widest['path']}"
+                         f"（直接使うのは {widest['direct']}、間接も含めると {widest['total']} ファイル）")
+    return "\n".join(line_list)
+
+
 def finding_list_text(context, status):
     """status の提案を、1件ぶんのテンプレートで並べる。番号は、提案全体の中の順番（対決の記録と同じ）。"""
     text_list = [render("inspect/result-finding", TEMPLATE_VARIABLES["inspect/result-finding"],
@@ -852,6 +866,7 @@ def main(argv=None):
     print(f"設計点検：{root}")
     print(f"構造の要約: {len(digest['files'])}ファイル・{digest['total_lines']}行・{size // 1000}KB"
           + (f"（{', '.join(digest['truncated'])} を省略）" if digest.get("truncated") else ""))
+    print(dependency_text(digest))
     print(SCOPE_NOTE)
     print(f"AI に送るもの: 構造の要約と、担当が選んだファイルの中身（1人{MAX_READ_FILES}個まで）")
     changed_count = len(git_lines(root, "status", "--porcelain", "--untracked-files=no"))
