@@ -1,0 +1,31 @@
+#!/bin/sh
+# 専用のユーザー（社員の実行用）の murel を、GitHub の main と同じ版にする（無料。AI は使わない）。
+# 使い方: bin/update-staff（どのフォルダからでもよい。今のブランチは変えない）
+# 専用のユーザーは、普段のユーザーのフォルダを読めない。そのため、main の内容を束にして渡す（権限は変えない）。
+# 進めるだけで、専用のユーザーの側の変更は上書きしない（合わないときは、何も変えずに止まる）。
+# 専用のユーザーの名前は、環境変数 STAFF_USER で変えられる。
+set -eu
+STAFF_USER=${STAFF_USER:-murel-staff}
+cd "$(dirname -- "$0")/.."
+MAIN=refs/remotes/origin/main
+git fetch -q origin main
+git bundle create -q - "$MAIN" | sudo -u "$STAFF_USER" -H sh -c '
+set -eu
+umask 077
+bundle=$(mktemp "$HOME/murel-update.XXXXXX")
+trap '\''rm -f -- "$bundle"'\'' EXIT
+trap "exit 1" HUP INT TERM
+cat > "$bundle"
+cd "$HOME/work/murel"
+[ "$(git symbolic-ref -q --short HEAD)" = main ] || { echo "main ブランチではないため、止めました: $PWD" >&2; exit 1; }
+old=$(git rev-parse HEAD)
+git fetch -q "$bundle" "$1"
+git merge -q --ff-only FETCH_HEAD
+new=$(git rev-parse HEAD)
+[ "$new" = "$2" ] || { echo "main にない変更があります: $PWD" >&2; exit 1; }
+if [ "$old" = "$new" ]; then
+    echo "もう最新です: $(git log -1 --format="%h %s")"
+else
+    echo "更新しました: $(git rev-parse --short "$old") から $(git rev-parse --short "$new") まで"
+    git log --first-parent --format="  %h %s" "$old..$new"
+fi' update-staff "$MAIN" "$(git rev-parse "$MAIN")"

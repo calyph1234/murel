@@ -1,6 +1,7 @@
 import os
 import pathlib
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -29,8 +30,8 @@ exit "${FAKE_CODE:-0}"
 """
 
 
-class StaffScriptTests(unittest.TestCase):
-    """専用のユーザーのフォルダに、前からあるものを消さないことを、一時フォルダの中で確かめる。"""
+class StaffScriptCase(unittest.TestCase):
+    """専用のユーザーの代わりになる、一時フォルダの準備。"""
 
     def setUp(self):
         root = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -69,6 +70,10 @@ class StaffScriptTests(unittest.TestCase):
     def assert_kept(self):
         for path in self.kept_list:
             self.assertEqual(path.read_text(encoding="utf-8"), "消さない")
+
+
+class StaffScriptTests(StaffScriptCase):
+    """専用のユーザーのフォルダに、前からあるものを消さないことを、一時フォルダの中で確かめる。"""
 
     def test_local_review_removes_only_its_own_folder(self):
         for code in (0, 3):
@@ -117,6 +122,71 @@ class StaffScriptTests(unittest.TestCase):
         self.assertIn(pathlib.Path(command[-1]).name, self.created())
         self.assertEqual(pathlib.Path(command[-1]).parent, self.staff_home)
         self.assert_kept()
+
+
+class UpdateStaffTests(StaffScriptCase):
+    """GitHub・手元・専用のユーザーの3つのリポジトリを、一時フォルダの中に作って確かめる。"""
+
+    def setUp(self):
+        super().setUp()
+        self.staff_repo = self.staff_home / "work/murel"
+        shutil.rmtree(self.staff_repo)
+        root = self.repo.parent
+        self.git("clone", "-q", "--bare", ".", str(root / "github"))
+        self.git("remote", "add", "origin", str(root / "github"))
+        self.git("clone", "-q", "-b", "main", str(root / "github"), str(self.staff_repo))
+        self.script = self.repo / "bin/update-staff"
+        self.write(self.script, (PROJECT_ROOT / "bin/update-staff").read_text(encoding="utf-8"))
+
+    def update(self, **env):
+        return subprocess.run([self.script], cwd="/", env={**self.env, **env},
+                              capture_output=True, text=True, check=False)
+
+    def merge_on_github(self):
+        self.git("push", "-q", "origin", "work:main")
+
+    def staff_git(self, *args):
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                              cwd=self.staff_repo, env=self.env, check=True, capture_output=True, text=True).stdout.strip()
+
+    def assert_stopped(self, result, head):
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("更新しました", result.stdout)
+        self.assertEqual(self.staff_git("rev-parse", "HEAD"), head)
+        self.assertEqual(self.created(), [])
+
+    def test_update_then_nothing_to_do(self):
+        self.merge_on_github()
+        for expected in ("更新しました", "もう最新です"):
+            with self.subTest(expected=expected):
+                result = self.update()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
+                self.assertIn("変更", result.stdout)
+                self.assertEqual(self.staff_git("log", "-1", "--format=%s"), "変更")
+                self.assertEqual(self.created(), [])
+                self.assert_kept()
+
+    def test_update_keeps_the_staff_side_when_it_differs(self):
+        self.staff_git("commit", "-q", "--allow-empty", "-m", "専用のユーザーの側だけの変更")
+        head = self.staff_git("rev-parse", "HEAD")
+        self.assert_stopped(self.update(), head)
+        self.merge_on_github()
+        self.assert_stopped(self.update(), head)
+
+    def test_update_stops_on_another_branch(self):
+        self.merge_on_github()
+        self.staff_git("checkout", "-q", "-b", "other")
+        result = self.update()
+        self.assert_stopped(result, self.staff_git("rev-parse", "HEAD"))
+        self.assertIn("main ブランチではない", result.stderr)
+
+    def test_update_stops_when_github_or_sudo_fails(self):
+        head = self.staff_git("rev-parse", "HEAD")
+        self.merge_on_github()
+        self.assert_stopped(self.update(FAIL_FROM="1"), head)
+        shutil.rmtree(self.repo.parent / "github")
+        self.assert_stopped(self.update(), head)
 
 
 if __name__ == "__main__":
