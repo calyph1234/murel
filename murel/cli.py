@@ -53,14 +53,15 @@ def build_parser(command):
                 topic.add_argument("--topic-file")
             else:
                 parser.add_argument("--topic", required=True)
-            parser.add_argument("--mode", choices=MODE_LIST)
             if command == "meeting":
                 parser.add_argument("--option", action="append", help="比較する案（使う場合は2〜5個）")
                 parser.add_argument("--condition", action="append", help="相談者が示す前提・制約（各300文字、最大6件）")
                 parser.add_argument("--doc", action="append", help="PRのheadから取得する資料（最大5件）")
                 parser.add_argument("--guest", action="append", help="特に呼びたい社員のID（続けて書くと複数）")
+                parser.add_argument("--source", help="くじの言葉（例：料理の発酵。省略すると、おまかせ）")
                 parser.add_argument("--save", help="会議録Markdownの保存先")
             if command == "plan":
+                parser.add_argument("--mode", choices=MODE_LIST)
                 parser.add_argument("--seed", type=int)
     return parser
 
@@ -98,7 +99,7 @@ def translate(command, argv):
         result.append("--publish")
     if getattr(args, "model", None) is not None and not (args.execute or args.publish):
         parser.error("--model には --execute または --publish が必要です")
-    for key in ("employee", "model", "expected_head", "expected_base", "topic", "topic_file", "mode", "seed"):
+    for key in ("employee", "model", "expected_head", "expected_base", "topic", "topic_file", "mode", "seed", "source"):
         value = getattr(args, key, None)
         if value is not None:
             result += ["--" + key.replace("_", "-"), str(value)]

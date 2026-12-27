@@ -137,21 +137,21 @@ class InteractiveTests(unittest.TestCase):
 
     def test_meeting_collects_conditions_options_and_docs(self):
         # 呼ぶ社員は、名簿の並び順に頼らないよう、差し替えた名簿から選ぶ（1番は「もういない」）。
-        answers = ["3", "other/repo", "4", "議題", "3", "条件A", "", "y", "案1", "案2", "", "docs/a.md", "",
+        answers = ["3", "other/repo", "4", "議題", "VS Code", "条件A", "", "y", "案1", "案2", "", "docs/a.md", "",
                    "2", "2", "2", "y"]
         wiz, _ = wizard(answers, self.folder)
         with patch("murel.interactive.read_roster", return_value=GUEST_ROSTER), \
                 patch("murel.interactive.read_rules", return_value={"leader": "0001"}):
             command_args = wiz.build()
-        self.assertEqual(command_args, ["meeting", "4", "--repo", "other/repo", "--topic", "議題", "--mode", "practical",
+        self.assertEqual(command_args, ["meeting", "4", "--repo", "other/repo", "--topic", "議題", "--source", "VS Code",
                                      "--condition", "条件A", "--option", "案1", "--option", "案2",
                                      "--doc", "docs/a.md", "--guest", "0013", "--guest", "0014", "--execute"])
         self.assertIn("--guest", cli.translate("meeting", command_args[1:]))
 
     def test_meeting_single_option_is_dropped(self):
-        answers = ["3", "", "4", "議題", "1", "", "y", "案1", "", "", "1", "1"]
+        answers = ["3", "", "4", "議題", "", "", "y", "案1", "", "", "1", "1"]
         wiz, said = wizard(answers, self.folder)
-        self.assertEqual(wiz.build(), ["meeting", "4", "--repo", "owner/repo", "--topic", "議題", "--mode", "balanced"])
+        self.assertEqual(wiz.build(), ["meeting", "4", "--repo", "owner/repo", "--topic", "議題"])
         self.assertTrue(any("2個以上" in line for line in said))
 
     def test_review_plan_and_publish(self):

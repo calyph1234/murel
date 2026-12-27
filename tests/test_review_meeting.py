@@ -11,7 +11,6 @@ from unittest.mock import patch
 
 from murel.planning import meeting as meeting
 from murel.planning import meeting_github, meeting_store
-from murel.planning.modes import MODE_LIST
 from murel.employees import registry as staff
 from murel.review import team as team
 
@@ -123,7 +122,7 @@ class TestMeeting(unittest.TestCase):
         self.assertEqual(len(people) + int(leader is not None), 3)
 
     def _run(self, leader=True, response=None, rounds=3):
-        def default_response(topic, context, person, history, leader=False, mode=None):
+        def default_response(topic, context, person, history, leader=False):
             if leader:
                 return decision()
             if not history:
@@ -155,7 +154,7 @@ class TestMeeting(unittest.TestCase):
     def test_second_round_receives_only_first_round_for_every_person(self):
         observed = []
 
-        def record(topic, context, person, history, leader=False, mode=None):
+        def record(topic, context, person, history, leader=False):
             observed.append((person["id"], leader, json.loads(json.dumps(history))))
             if leader:
                 return decision()
@@ -201,7 +200,7 @@ class TestMeeting(unittest.TestCase):
             meeting.parse_opinion(raw(idea("0002")), history=history, employee_id="0002")
 
     def test_run_meeting_rejects_self_based_on(self):
-        def self_idea(topic, context, person, history, leader=False, mode=None):
+        def self_idea(topic, context, person, history, leader=False):
             if leader:
                 return decision()
             return idea(person["id"]) if history else opinion()
@@ -214,11 +213,10 @@ class TestMeeting(unittest.TestCase):
             meeting.run_meeting("議題", {}, self.people[:1], None, 2)
 
     def test_decision_instruction_and_validation(self):
-        request = meeting.build_request("題", {}, self.leader, [{"round": 1, "employee": "0002"}], leader=True, mode="creative")
+        request = meeting.build_request("題", {}, self.leader, [{"round": 1, "employee": "0002"}], leader=True)
         instructions = request["instructions"]
-        for phrase in ("足切り", "強み・面白さだけで選ぶ", "弱点は比較に使わない",
-                       "人数や同意の多さを根拠にしない", "大胆な案を無難さだけで退けない",
-                       "accepted_weaknessesは記録であり"):
+        for phrase in ("足切り", "目的と判断条件にいちばん近い案", "致命的な弱点",
+                       "人数や同意の多さを根拠にしない", "大胆な案を無難さだけで退けない", "挑戦的な意見"):
             self.assertIn(phrase, instructions)
         self.assertEqual(meeting.DECISION_FIELD_LIST,
                          ("summary", "rejected", "adopted", "reason", "accepted_weaknesses",
@@ -233,41 +231,6 @@ class TestMeeting(unittest.TestCase):
             del invalid[field]
             with self.subTest(field=field), self.assertRaises(ValueError):
                 meeting.parse_opinion(raw(invalid), leader=True)
-
-    def test_mode_changes_only_the_decision(self):
-        history = [{"round": 1, "employee": "0004"}]
-
-        def instructions(mode, history, leader=False):
-            return meeting.build_request("題", {}, self.leader, history, leader, mode)["instructions"]
-
-        self.assertEqual({instructions(mode, []) for mode in MODE_LIST}, {meeting.INSTRUCTIONS})
-        self.assertEqual(len({instructions(mode, history) for mode in MODE_LIST}), 1)
-        decision_by_mode = {mode: instructions(mode, history, leader=True) for mode in MODE_LIST}
-        self.assertEqual(len(set(decision_by_mode.values())), len(MODE_LIST))
-        for mode, text in decision_by_mode.items():
-            with self.subTest(mode=mode):
-                # どの選び方でも変えない決まり。
-                for phrase in ("致命的な弱点", "人数や同意の多さを根拠にしない", "大胆な案を無難さだけで退けない",
-                               "挑戦的な意見"):
-                    self.assertIn(phrase, text)
-                self.assertNotIn("{", text)
-
-    def test_only_creative_ignores_weaknesses(self):
-        for mode, phrase in (("balanced", "目的と判断条件にいちばん近い案"), ("practical", "元に戻しやすさ")):
-            with self.subTest(mode=mode):
-                text = meeting.build_request("題", {}, self.leader, [{"round": 1, "employee": "0002"}],
-                                             leader=True, mode=mode)["instructions"]
-                self.assertIn(phrase, text)
-                for creative_phrase in ("弱点は比較に使わない", "比較の根拠にしてはいけません", "弱点潰し"):
-                    self.assertNotIn(creative_phrase, text)
-
-    def test_mode_reaches_the_leader_and_the_transcript(self):
-        with (patch.object(meeting, "request_response", side_effect=[
-                *[raw(opinion())] * 3, *[raw(idea(based_on)) for based_on in ("0002", "0004", "0002")],
-                raw(decision())]) as ai, patch("sys.stdout")):
-            history, result = meeting.run_meeting("議題", {}, self.people, self.leader, 2, mode="practical")
-        self.assertIn("元に戻しやすさ", ai.call_args.args[0]["instructions"])
-        self.assertIn("**選び方：堅実（", meeting.transcript("議題", history, result, "marker"))
 
     def test_employee_instructions_do_not_ask_for_risk_avoidance(self):
         first = meeting.build_request("題", {}, self.people[0], [])
@@ -309,7 +272,7 @@ class TestMeeting(unittest.TestCase):
             {"round": "決裁", "employee": "0001", "name": "すみれ", **decision()},
         ]
         marker = meeting.meeting_marker("題", "a" * 40, "b" * 40, version=meeting.MEETING_VERSION)
-        body = meeting.transcript("題", history, {"method": "leader", "decision": decision(), "mode": "balanced"}, marker)
+        body = meeting.transcript("題", history, {"method": "leader", "decision": decision()}, marker)
         self.assertIn("### 第1巡", body)
         self.assertIn("### 第2巡", body)
         self.assertIn("### 決裁", body)
@@ -324,7 +287,7 @@ class TestMeeting(unittest.TestCase):
         empty["rejected"] = ""
         empty["bold_ideas"] = ""
         history = [{"round": "決裁", "employee": "0001", "name": "すみれ", **empty}]
-        body = meeting.transcript("題", history, {"method": "leader", "decision": empty, "mode": "balanced"}, "marker")
+        body = meeting.transcript("題", history, {"method": "leader", "decision": empty}, "marker")
         self.assertIn("**足切り（除外した案と理由）**\nなし", body)
         self.assertIn("**残す挑戦的な意見**\nなし", body)
 
@@ -538,12 +501,12 @@ class TestMeeting(unittest.TestCase):
             meeting.main()
         # 実際の設定（担当2名＋ゲスト2名）では 4×2＋1＝9回。
         self.assertIn("2巡・API最大9回", out.getvalue())
-        self.assertIn("選び方: 標準（", out.getvalue())
+        self.assertIn("くじ: ぽん（設定の分野から1つ引き", out.getvalue())
         run.assert_not_called()
         ai.assert_not_called()
 
     def test_dry_run_prints_markdown_body_not_only_json(self):
-        def fake_speak(topic, context, person, history, leader=False, mode=None):
+        def fake_speak(topic, context, person, history, leader=False):
             if leader:
                 return decision()
             if not history:
@@ -565,12 +528,61 @@ class TestMeeting(unittest.TestCase):
         self.assertNotIn('"event": "COMMENT"', out.getvalue())
         publish.assert_not_called()
 
-    def test_only_joker_draws_and_practical_has_no_lottery(self):
+    def run_main(self, *option_list, already_posted=False):
+        """AI と GitHub を差し替えて会議を動かし、画面の文・発言ごとのくじの言葉・投稿の目印を返す。"""
+        source_list = []
+
+        def fake_speak(topic, context, person, history, leader=False):
+            source_list.append(person.get("transfer_source"))
+            if leader:
+                return decision()
+            if not history:
+                return opinion()
+            return idea(next(e["employee"] for e in history if e["employee"] != person["id"]))
+
+        with (patch("sys.argv", ["meeting", "owner/repo", "1", "--topic", "題", *option_list]),
+              patch.object(meeting, "generate_token", return_value="fake"),
+              patch.object(meeting, "fetch_plan", return_value=("a" * 40, "b" * 40, self.team)),
+              patch.object(meeting, "check_capacity"), patch.object(meeting, "load_context", return_value={}),
+              patch.object(meeting, "check_pr"), patch.object(meeting, "speak", side_effect=fake_speak),
+              patch.object(meeting, "already_posted", return_value=already_posted) as posted,
+              patch.object(meeting.brainstorm, "draw_transfer_source", return_value="庭づくり"),
+              patch("sys.stdout", new_callable=io.StringIO) as out):
+            meeting.main()
+        marker = posted.call_args.args[2] if posted.called else None
+        return out.getvalue(), source_list, marker
+
+    def test_only_joker_draws(self):
         cfg = {"joker": "0005"}
-        for mode in ("balanced", "creative"):
-            self.assertEqual(meeting.lottery_employee(self.people, cfg, mode)["id"], "0005")
-        self.assertIsNone(meeting.lottery_employee(self.people, cfg, "practical"))
-        self.assertIsNone(meeting.lottery_employee(self.people[1:], cfg, "balanced"))
+        self.assertEqual(meeting.lottery_employee(self.people, cfg)["id"], "0005")
+        self.assertIsNone(meeting.lottery_employee(self.people[1:], cfg))
+
+    def test_given_source_replaces_the_drawn_one(self):
+        for option_list, expected in (([], "庭づくり"), (["--source", " VS Code "], "VS Code")):
+            with self.subTest(source=expected):
+                text, source_list, _ = self.run_main("--dry-run", *option_list)
+                self.assertIn(f"（くじ：{expected}）**", text)
+                # 言葉を持つのは1人だけ（第1巡と第2巡の2回）。AI を呼ぶ回数は増えない。
+                self.assertEqual([source for source in source_list if source], [expected] * 2)
+                self.assertEqual(len(source_list), 9)
+
+    def test_plan_shows_the_given_source(self):
+        self.assertIn("くじ: ぽん（VS Code）", self.run_main("--source", "VS Code")[0])
+
+    def test_invalid_source_is_rejected_before_the_meeting(self):
+        for value in ("", "  ", "a\nb", "\x1b[31m", "あ" * (meeting.SOURCE_LIMIT + 1)):
+            with self.subTest(value=value), self.assertRaisesRegex(SystemExit, "--source"):
+                self.run_main("--source", value)
+
+    def test_source_without_joker_is_rejected(self):
+        with (patch.object(meeting, "lottery_employee", return_value=None),
+              self.assertRaisesRegex(SystemExit, "joker")):
+            self.run_main("--source", "VS Code")
+
+    def test_marker_changes_with_source(self):
+        marker_set = {self.run_main("--publish", *option_list, already_posted=True)[2]
+                      for option_list in ([], ["--source", "VS Code"], ["--source", "Emacs"])}
+        self.assertEqual(len(marker_set), 3)
 
     def test_transfer_source_is_sent_only_in_first_round_of_drawer(self):
         people = meeting.give_transfer_source(self.people, self.people[0], "庭づくり")
@@ -581,31 +593,6 @@ class TestMeeting(unittest.TestCase):
                 self.assertEqual("庭づくり" in request["input"], expected)
                 self.assertEqual(meeting.TRANSFER_INSTRUCTIONS in request["instructions"], expected)
         self.assertNotIn("transfer_source", self.people[0])
-
-    def test_dry_run_shows_the_drawn_source_without_extra_calls(self):
-        for mode, expected in (("balanced", True), ("practical", False)):
-            seen_list = []
-
-            def fake_speak(topic, context, person, history, leader=False, mode=None):
-                seen_list.append(person.get("transfer_source"))
-                if leader:
-                    return decision()
-                if not history:
-                    return opinion()
-                return idea(next(e["employee"] for e in history if e["employee"] != person["id"]))
-
-            with (self.subTest(mode=mode),
-                  patch("sys.argv", ["meeting", "owner/repo", "1", "--topic", "題", "--dry-run", "--mode", mode]),
-                  patch.object(meeting, "generate_token", return_value="fake"),
-                  patch.object(meeting, "fetch_plan", return_value=("a" * 40, "b" * 40, self.team)),
-                  patch.object(meeting, "check_capacity"), patch.object(meeting, "load_context", return_value={}),
-                  patch.object(meeting, "check_pr"), patch.object(meeting, "speak", side_effect=fake_speak),
-                  patch.object(meeting.brainstorm, "draw_transfer_source", return_value="庭づくり"),
-                  patch("sys.stdout", new_callable=io.StringIO) as out):
-                meeting.main()
-                self.assertEqual("（くじ：庭づくり）**" in out.getvalue(), expected)
-                self.assertEqual("庭づくり" in seen_list, expected)
-                self.assertEqual(len(seen_list), 9)
 
     def test_published_same_marker_is_skipped(self):
         with (patch("sys.argv", ["meeting", "owner/repo", "1", "--topic", "題", "--publish"]),
@@ -621,18 +608,6 @@ class TestMeeting(unittest.TestCase):
         capacity.assert_not_called()
         run.assert_not_called()
         publish.assert_not_called()
-
-    def test_marker_changes_with_mode(self):
-        marker_set = set()
-        for mode in MODE_LIST:
-            with (patch("sys.argv", ["meeting", "owner/repo", "1", "--topic", "題", "--publish", "--mode", mode]),
-                  patch.object(meeting, "generate_token", return_value="fake"),
-                  patch.object(meeting, "fetch_plan", return_value=("a" * 40, "b" * 40, self.team)),
-                  patch.object(meeting, "already_posted", return_value=True) as duplicate,
-                  patch("sys.stdout", new_callable=io.StringIO)):
-                meeting.main()
-            marker_set.add(duplicate.call_args.args[2])
-        self.assertEqual(len(marker_set), len(MODE_LIST))
 
     def test_marker_changes_with_topic_options_conditions_and_revisions(self):
         base_topic = meeting.build_topic("議題", ["案A", "案B"], ["条件"])

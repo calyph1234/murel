@@ -190,8 +190,10 @@ class Wizard:
     def meeting(self):
         repo, pr = self.repo(), self.pr()
         topic = self.dialog.text("議題")
-        mode = self.ask_mode("何を大切にして選びますか？")
-        command_args = ["meeting", pr, "--repo", repo, "--topic", topic, "--mode", mode]
+        command_args = ["meeting", pr, "--repo", repo, "--topic", topic]
+        source = self.dialog.text("くじの言葉（例：料理の発酵。空欄なら、おまかせ）", required=False, hint="")
+        if source:
+            command_args += ["--source", source]
         for value in self.dialog.many("守ってほしい条件", 6):
             command_args += ["--condition", value]
         if self.dialog.yes("比べたい案を指定しますか？"):
