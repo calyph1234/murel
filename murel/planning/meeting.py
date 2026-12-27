@@ -21,7 +21,6 @@ from murel.planning.topic import (MAX_TOPIC_FILE_CHARS, POSITIONS, agenda_lines,
 from murel.planning.meeting_github import (MAX_DOCUMENT_BYTES, already_posted, check_pr, load_context,
                                             load_documents, meeting_marker, validate_document_paths)
 from murel.planning import brainstorm
-from murel.planning.modes import LABEL_BY_MODE, MODE_LIST
 from murel.planning.meeting_store import check_capacity, save_transcript, validate_save_path
 
 RULES = (CONFIG_DIR / "meeting_rules.json")
@@ -30,7 +29,7 @@ RULE_FIELD_LIST = ("max_rounds", "max_participants", "required_guest", "guests",
 MEETING_VERSION = "meeting-v3"
 # --guest で追加で呼べる社員の上限。
 GUEST_LIMIT = 2
-DEFAULT_MODE = "balanced"
+SOURCE_LIMIT = 80  # --source の言葉の長さ。設定の分野名（domain）と同じ。
 # 1回の返事の出力トークンの上限。考える分も、この中に入る（足りないと、返事が途中で切れて会議が止まる）。
 OPINION_TOKEN_LIMIT = 2048
 DECISION_TOKEN_LIMIT = 4096
@@ -72,47 +71,25 @@ INSTRUCTIONS = """あなたは非公開PRを検討するAI社員です。日本�
 これは第1巡です。他の社員の発言は入力されていません。議題について自分の意見を独立に考え、
 意見本文だけを500文字以内で出してください。--option は検討材料であり、
 案キーや賛否を選ぶ投票ではありません。新しい視点、具体的な案、問い、仮説を歓迎します。"""
-# くじを引いた社員の第1巡にだけ足す指示。
+# くじの言葉を持つ社員の第1巡にだけ足す指示。言葉は、設定から引くか、相談者が --source で渡す。
 TRANSFER_INSTRUCTIONS = """
-transfer_sourceは、くじで引いた、議題とは無関係の分野です。
-まず、その分野ならではの仕組みを1つ選び、その仕組みを議題に移すと何が変わるかを考えて意見を出してください。
-分野の用語や見た目をまねるだけにせず、どの仕組みを移したかも意見に含めてください。"""
+transfer_sourceは、発想の元にする分野や物です。議題と関係がないこともあります。
+まず、それならではの仕組みを1つ選び、その仕組みを議題に移すと何が変わるかを考えて意見を出してください。
+用語や見た目をまねるだけにせず、どの仕組みを移したかも意見に含めてください。"""
 SECOND_INSTRUCTIONS = """これは第2巡です。入力にあるのは第1巡の全発言だけで、第2巡の発言は含まれていません。
 自分以外の第1巡の社員の意見に自分のやり方で乗っかり、そこから発展させた新しい意見を1つだけ出してください。
 based_onには便乗元の第1巡の社員IDを、ideaには新しい意見本文を500文字以内で入れてください。
 --option は検討材料であり、案キーや賛否を選ぶ投票ではありません。"""
-# 決裁の選び方。変わるのは決裁と、第1巡のくじの有無（practical は引かない）だけ。
-# choice は足切りのあとの選び方。ほかは、決裁の欄の説明のうち選び方で変わる所。
-CRITERION_BY_MODE = {
-    "balanced": {
-        "choice": "議題の目的と判断条件にいちばん近い案を選ぶ。強みと弱点の両方を比較に使う。",
-        "weaknesses": "",
-        "reason": "目的にどう合うかと、強みと弱点をどう比べたか",
-        "considerations": "considerationsには採択案で目的を果たすために詰める検討事項を書いてください。",
-    },
-    "creative": {
-        "choice": "強み・面白さだけで選ぶ。足切りを通った案の弱点は比較に使わない。",
-        "weaknesses": "accepted_weaknessesは記録であり、採否や比較の根拠にしてはいけません。",
-        "reason": "その案の強み・面白さ",
-        "considerations": "considerationsには採択案の強みを伸ばすために詰める検討事項を書いてください。\n"
-                          "considerationsは弱点潰しの一覧にしないでください。",
-    },
-    "practical": {
-        "choice": "安全さ・元に戻しやすさ・直しやすさで選ぶ。弱点も比較に使う。",
-        "weaknesses": "",
-        "reason": "安全さ・元に戻しやすさ・直しやすさをどう比べたか",
-        "considerations": "considerationsには採択案を安全に進め、問題があれば元に戻すために詰める検討事項を書いてください。",
-    },
-}
 LEADER_INSTRUCTIONS = """あなたは会議の決裁担当です。第1巡と第2巡の全発言を読み、1回だけ決裁してください。
 判断は二段です。まず足切りを行い、前提・判断条件・規約に反する、実現の見込みがない等の
 致命的な弱点がある案だけを除外し、rejectedに案と除外理由を書いてください。次に、足切りを
-通った案の中から{choice}
+通った案の中から議題の目的と判断条件にいちばん近い案を選ぶ。強みと弱点の両方を比較に使う。
 人数や同意の多さを根拠にしない。大胆な案を無難さだけで退けない。
 summaryには論点の整理、rejectedには足切りで除外した案と理由（なければ空文字）、adoptedには
-採択（案キー、または第2巡の意見・別案を具体的に書いた文）、reasonには採択理由（{reason}）、
+採択（案キー、または第2巡の意見・別案を具体的に書いた文）、reasonには採択理由（目的にどう合うかと、強みと弱点をどう比べたか）、
 accepted_weaknessesには記録として承知の上で受け入れる弱点をトレードオフとして書いてください。
-{weaknesses}{considerations}bold_ideasには採らなかったが残す価値のある
+considerationsには採択案で目的を果たすために詰める検討事項を書いてください。
+bold_ideasには採らなかったが残す価値のある
 挑戦的な意見とその理由を書き、なければ空文字にしてください。各欄500文字以内です。"""
 
 
@@ -178,11 +155,17 @@ def invited_guests(values):
     return list(values)
 
 
-def lottery_employee(people, cfg, mode):
-    """第1巡の前にくじを引く社員。堅実の会議と、担当の社員がいない会議では None。"""
-    if mode == "practical":
-        return None
+def lottery_employee(people, cfg):
+    """第1巡の前にくじを引く社員。担当の社員がいない会議では None。"""
     return next((person for person in people if person["id"] == cfg.get("joker")), None)
+
+
+def checked_source(value):
+    """--source の言葉を検証する。会議録に出すので、1行に収まる短い言葉だけを通す。"""
+    source = value.strip()
+    if not 1 <= len(source) <= SOURCE_LIMIT or not source.isprintable():
+        raise ValueError(f"--source は1行・{SOURCE_LIMIT}文字以内の言葉にしてください")
+    return source
 
 
 def give_transfer_source(people, employee, source):
@@ -191,12 +174,12 @@ def give_transfer_source(people, employee, source):
             for person in people]
 
 
-def _instructions(stage, mode):
+def _instructions(stage):
     if stage == "first":
         return INSTRUCTIONS
     if stage == "second":
         return PERSONA + "\n" + SECOND_INSTRUCTIONS
-    return PERSONA + "\n" + LEADER_INSTRUCTIONS.format(**CRITERION_BY_MODE[mode])
+    return PERSONA + "\n" + LEADER_INSTRUCTIONS
 
 
 def _stage(history, leader):
@@ -205,7 +188,7 @@ def _stage(history, leader):
     return "second" if history else "first"
 
 
-def build_request(topic, context, person, history, leader=False, mode=DEFAULT_MODE):
+def build_request(topic, context, person, history, leader=False):
     stage = _stage(history, leader)
     data = {"topic": topic, "context": context,
             "employee": prompt_profile(person),
@@ -235,7 +218,7 @@ def build_request(topic, context, person, history, leader=False, mode=DEFAULT_MO
         name, max_tokens = "meeting_idea", OPINION_TOKEN_LIMIT
     else:
         schema, name, max_tokens = DECISION_SCHEMA, "meeting_decision", DECISION_TOKEN_LIMIT
-    instructions = _instructions(stage, mode)
+    instructions = _instructions(stage)
     if has_source:
         instructions += TRANSFER_INSTRUCTIONS
     if isinstance(topic, dict) and topic["options"]:
@@ -247,7 +230,7 @@ def build_request(topic, context, person, history, leader=False, mode=DEFAULT_MO
             "text": {"format": {"type": "json_schema", "name": name, "strict": True, "schema": schema}}}
 
 
-def validate_input_budget(topic, context, people, leader, mode=DEFAULT_MODE):
+def validate_input_budget(topic, context, people, leader):
     """全巡の最大想定を組み立て、最初のAI呼び出し前に入力上限を確認する。"""
     for person in people:
         build_request(topic, context, person, [])
@@ -262,7 +245,7 @@ def validate_input_budget(topic, context, people, leader, mode=DEFAULT_MODE):
         for person in people
     ]
     if leader is not None:
-        build_request(topic, context, leader, second_history, leader=True, mode=mode)
+        build_request(topic, context, leader, second_history, leader=True)
 
 
 def _output_json(result):
@@ -315,13 +298,12 @@ def parse_opinion(result, topic="", history=None, leader=False, participant_ids=
     return {field: " ".join(data[field].split()) for field in DECISION_FIELD_LIST}
 
 
-def speak(topic, context, person, history, leader=False, mode=DEFAULT_MODE):
-    return parse_opinion(request_response(build_request(topic, context, person, history, leader, mode), person["id"]),
+def speak(topic, context, person, history, leader=False):
+    return parse_opinion(request_response(build_request(topic, context, person, history, leader), person["id"]),
                          topic, history, leader, employee_id=person["id"])
 
 
-def run_meeting(topic, context, people, leader, rounds, before_turn=lambda: None,
-                mode=DEFAULT_MODE):
+def run_meeting(topic, context, people, leader, rounds, before_turn=lambda: None):
     """会議を実行する。roundsは設定互換の引数だが、通常会議は常に2巡固定。"""
     del rounds
     # participants()は2人未満を拒否する。単体呼び出しでも便乗先がない状態を
@@ -356,15 +338,10 @@ def run_meeting(topic, context, people, leader, rounds, before_turn=lambda: None
         print("決裁担当が不在のため、決裁なしで終了します。", flush=True)
         return history, {"method": "no_leader", "decision": None}
     before_turn()
-    decision = speak(topic, context, leader, history, leader=True, mode=mode)
+    decision = speak(topic, context, leader, history, leader=True)
     history.append({"round": "決裁", "employee": leader["id"], "name": display(leader), **decision})
     print(f"決裁・{display(leader)}: {decision['adopted']}", flush=True)
-    return history, {"method": "leader", "decision": decision, "mode": mode}
-
-
-def mode_label(mode):
-    """計画の表示と会議録に出す、選び方の名前と中身。"""
-    return f"{LABEL_BY_MODE[mode]}（{CRITERION_BY_MODE[mode]['choice']}）"
+    return history, {"method": "leader", "decision": decision}
 
 
 def transcript(topic, history, result, marker, people=()):
@@ -394,8 +371,7 @@ def transcript(topic, history, result, marker, people=()):
     if result.get("method") == "no_leader" or decision is None:
         lines.extend(["決裁担当が不在のため、決裁なしで終了しました。", ""])
     else:
-        lines.extend([f"**決裁担当：{safe_text(decision['name'])}**", "",
-                      f"**選び方：{mode_label(result['mode'])}**", ""])
+        lines.extend([f"**決裁担当：{safe_text(decision['name'])}**", ""])
         labels = {
             "summary": "論点の整理", "rejected": "足切り（除外した案と理由）", "adopted": "採択", "reason": "採択理由",
             "accepted_weaknesses": "受け入れる弱点（トレードオフ）",
@@ -422,8 +398,7 @@ def main():
     parser.add_argument("--doc", action="append", help="PRのheadから取得する資料（最大5件）")
     parser.add_argument("--guest", action="append", default=[],
                         help=f"追加で呼ぶ社員ID（最大{GUEST_LIMIT}人）")
-    parser.add_argument("--mode", choices=MODE_LIST, default=DEFAULT_MODE,
-                        help="決裁の選び方。balanced（標準・省略時）／creative（大胆）／practical（堅実）")
+    parser.add_argument("--source", help="くじの言葉（例：料理の発酵）。省略すると、設定の分野から1つ引く")
     run_mode = parser.add_mutually_exclusive_group()
     run_mode.add_argument("--dry-run", action="store_true", help="実際に議論する（課金あり・投稿なし）")
     run_mode.add_argument("--publish", action="store_true", help="会議録をPRに投稿する（課金あり）")
@@ -436,6 +411,7 @@ def main():
         parser.error("正しいリポジトリ、PR番号を指定してください")
     try:
         validate_document_paths(args.doc)
+        source = None if args.source is None else checked_source(args.source)
         if args.topic_file is not None:
             topic = read_topic_file(args.topic_file)
             topic = build_topic(topic, args.option, args.condition,
@@ -453,7 +429,9 @@ def main():
         if identity and leader is None:
             raise ValueError("会議リーダーが不在です")
         ideation = json.loads(brainstorm.CONFIG.read_text(encoding="utf-8"))
-        drawer = lottery_employee(people, ideation, args.mode)
+        drawer = lottery_employee(people, ideation)
+        if source and drawer is None:
+            raise ValueError("--source を使う社員（config/workshop_profiles.json の joker）が、会議にいません")
         documents = load_documents(args.repository, head, args.doc, github_get, token) if args.doc else []
         # meeting_rules.json のmax_roundsは他会議とのread_rules互換のため残す。通常会議は2巡固定。
         maximum = len(people) * 2 + int(leader is not None)
@@ -463,9 +441,9 @@ def main():
         for document in documents:
             print(f"資料: {document['path']}（約{document['bytes'] / 1024:.1f}KB）", flush=True)
         print(f"参加者: {', '.join(display(p) for p in people)}", flush=True)
-        print(f"選び方: {mode_label(args.mode)}", flush=True)
         if drawer:
-            print(f"くじ: {display(drawer)}（議題と無関係の分野を1つ引き、第1巡で使う）", flush=True)
+            note = source or "設定の分野から1つ引き、第1巡で使う"
+            print(f"くじ: {display(drawer)}（{note}）", flush=True)
         print(f"2巡・API最大{maximum}回（リーダー含む）", flush=True)
         if not (args.dry_run or args.publish):
             print("会議計画のみ。AIは呼び出していません。")
@@ -474,7 +452,7 @@ def main():
             validate_save_path(args.save)
         base = f"/repos/{args.repository}/pulls/{args.pr_number}"
         marker = meeting_marker(topic, head, base_sha, version=MEETING_VERSION,
-                                document_paths=args.doc, mode=args.mode)
+                                document_paths=args.doc, source=source)
         if args.publish and already_posted(base, token, marker, **identity_options):
             print("同一議題の会議録は投稿済みです。スキップしました。")
             return
@@ -482,12 +460,12 @@ def main():
         context = load_context(args.repository, args.pr_number, token, head, base_sha,
                                document_paths=args.doc, documents=documents)
         if drawer:
-            source = brainstorm.draw_transfer_source(ideation)
+            source = source or brainstorm.draw_transfer_source(ideation)
             people = give_transfer_source(people, drawer, source)
             print(f"くじの結果: {display(drawer)} → {source}", flush=True)
-        validate_input_budget(topic, context, people, leader, args.mode)
+        validate_input_budget(topic, context, people, leader)
         history, result = run_meeting(topic, context, people, leader, 2,
-                                      lambda: check_pr(base, token, head, base_sha), mode=args.mode)
+                                      lambda: check_pr(base, token, head, base_sha))
         check_pr(base, token, head, base_sha)
         body = transcript(topic, history, result, marker, people)
         if args.save:

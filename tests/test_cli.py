@@ -34,9 +34,9 @@ class CliTests(unittest.TestCase):
                                                    "--guest", "0011", "--guest", "0008"])[3:],
                          ["a/b", "3", "--topic", "議題", "--guest", "0011", "--guest", "0008"])
 
-    def test_meeting_forwards_mode(self):
-        self.assertEqual(cli.translate("meeting", ["3", "--repo", "a/b", "--topic", "議題", "--mode", "practical"])[3:],
-                         ["a/b", "3", "--topic", "議題", "--mode", "practical"])
+    def test_meeting_forwards_source(self):
+        self.assertEqual(cli.translate("meeting", ["3", "--repo", "a/b", "--topic", "議題", "--source", "VS Code"])[3:],
+                         ["a/b", "3", "--topic", "議題", "--source", "VS Code"])
 
     def test_meeting_omits_unspecified_extra_arguments(self):
         self.assertEqual(cli.translate("meeting", ["3", "--repo", "a/b", "--topic", "議題"])[3:],

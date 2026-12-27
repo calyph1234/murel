@@ -112,8 +112,8 @@ def load_context(repository, pr_number, token, head, base_sha, *, document_paths
             **({"skipped_file_list": skipped_note_list} if skipped_note_list else {})}
 
 
-def meeting_marker(topic, head, base_sha, version=None, document_paths=None, mode=None):
-    """既定は他会議との互換用。通常会議はversion=meeting-v3と、決裁の選び方のmodeを指定する。"""
+def meeting_marker(topic, head, base_sha, version=None, document_paths=None, source=None):
+    """既定は他会議との互換用。通常会議はversion=meeting-v3を指定する。"""
     values = [topic, head, base_sha]
     prefix = "murel-meeting"
     if version is not None:
@@ -121,8 +121,8 @@ def meeting_marker(topic, head, base_sha, version=None, document_paths=None, mod
         prefix = "murel-" + version
     if document_paths:
         values.append(tuple(validate_document_paths(document_paths)))
-    if mode is not None:
-        values.append({"mode": mode})
+    if source is not None:
+        values.append({"source": source})
     digest = hashlib.sha256(json.dumps(values, ensure_ascii=False).encode()).hexdigest()
     return f"<!-- {prefix}:{digest} -->"
 
