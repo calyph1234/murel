@@ -39,7 +39,7 @@ staff lint --path .    # 機械のチェック（コミット済みのファイ�
 | 普段のレビューの顔ぶれ・順番・条件つきで呼ぶ担当（しずく） | config/review_lineup.json（呼ぶ条件は patterns：ファイル名、keywords：追加した行の言葉） |
 | 機械のチェック（staff lint）の調べ役 | murel/lint/。言語ごとの調べ役は check・signatures・parts・dependencies・stub_map・file_edges を持つモジュールで、murel/lint/run.py の CHECKER に並べる（今は Python だけ。murel/lint/python.py）。依存の向きの判定は言語によらず murel/lint/dependency.py、段のルールは lint_rules.json |
 | 設計点検（あずき・きなこ）の指示文と結果の文面 | templates/inspect/ の Markdown（{{変数名}} で差し込む。使える変数は `staff templates 名前` で見る。一覧の正本は murel/review/inspection.py の TEMPLATE_VARIABLES。試し方は docs/使い方.md の「文面を試す」） |
-| 設計点検の構造の要約・対決の指示 | murel/review/inspection.py の build_digest / DEBATE_INSTRUCTIONS（モデルは config/models.json） |
+| 設計点検の構造の要約・対決の指示 | murel/review/inspection.py の build_digest / DEBATE_INSTRUCTIONS、依存の循環と影響の広さは murel/review/dependency_fact.py（モデルは config/models.json） |
 | モデル・単価・担当ごとのモデル | config/models.json（読むのは murel/pricing.py） |
 | レビューの AI に渡す、機械のチェックの結果とまわりの目次 | murel/review/material.py（件数の上限 MAX_LINT_FINDINGS）、PR の時点のコードの取得は murel/integrations/github_archive.py |
 | 担当に渡す、機械で調べた事実（長い関数の中身など） | murel/review/fact/（調べることごとに1ファイル。足し方は __init__.py の説明）。だれに渡すかは config/review_viewpoints.json の fact_list |
